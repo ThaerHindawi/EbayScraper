@@ -8,7 +8,8 @@ const fs = require('fs');
 const path = require('path');
 const puppeteer = require('puppeteer');
 
-const LISTING_SELECTOR = 'li.s-card[data-listingid], ul.srp-results > li.s-item';
+// Result cards: new layouts are <li data-listingid> (classes s-card / su-item-card); legacy is li.s-item.
+const LISTING_SELECTOR = 'li[data-listingid], ul.srp-results > li.s-item';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
 // Pause between page requests (random within this range, in ms) to be gentle on eBay.
@@ -83,17 +84,26 @@ async function extractListings(page) {
   const rows = await page.evaluate((selector) => {
     const text = (el) => (el ? el.textContent.replace(/\s+/g, ' ').trim() : '');
     return [...document.querySelectorAll(selector)].map((card) => {
+      // eBay serves several layouts (s-card, su-item-card, legacy s-item); try each, newest first,
+      // then fall back to loose "*title" / "*price" class matches in case classes get renamed again.
       const titleEl =
+        card.querySelector('.su-item-card__title .su-styled-text') ||
+        card.querySelector('.su-item-card__title') ||
         card.querySelector('.s-card__title .su-styled-text.primary') ||
         card.querySelector('.s-card__title') ||
-        card.querySelector('.s-item__title span[role="heading"], .s-item__title');
-      const priceEl = card.querySelector('.s-card__price, .s-item__price');
-      const linkEl = card.querySelector('a.s-card__link, a.s-item__link');
+        card.querySelector('.s-item__title span[role="heading"], .s-item__title') ||
+        card.querySelector('[class*="__title"] .su-styled-text, [class*="__title"]');
+      const priceEl = card.querySelector(
+        '.su-item-card__price, .s-card__price, .s-item__price, [class*="__price"]'
+      );
+      const linkEl = card.querySelector(
+        'a.su-item-card__title, a.s-card__link, a.s-item__link, a[href*="/itm/"]'
+      );
 
-      // "20 watchers" / "1 watcher" / "5 watching"
+      // "20 watchers" / "1 watcher" / "5 watching" - any small text node in the card
       let watchers = 0;
       const candidates = card.querySelectorAll(
-        '.s-card__attribute-row span, .s-item__dynamic span, .s-item__hotness, .s-item__watchCountTotal'
+        'span, .s-item__dynamic span, .s-item__hotness, .s-item__watchCountTotal'
       );
       for (const el of candidates) {
         const m = text(el).match(/^(\d[\d,]*)\s+(watchers?|watching)\b/i);
@@ -103,10 +113,18 @@ async function extractListings(page) {
         }
       }
 
+      // A sale price can render as "$35.97$59.95" (price + crossed-out price run together).
+      // Keep only the leading amount (or a "$1.98 to $139.99" range).
+      const rawPrice = text(priceEl);
+      const money = '[A-Z]{0,3}\\s?[$€£¥][\\d,]+(?:\\.\\d+)?';
+      const pm = rawPrice.match(new RegExp(`^${money}(?:\\s+to\\s+${money})?`));
       const href = linkEl ? linkEl.href : '';
       return {
-        title: text(titleEl).replace(/Opens in a new window or tab$/i, '').trim(),
-        price: text(priceEl),
+        title: text(titleEl)
+          .replace(/Opens in a new window or tab$/i, '')
+          .replace(/^Find more like this\s*/i, '')
+          .trim(),
+        price: pm ? pm[0] : rawPrice,
         watchers,
         url: href ? href.split('?')[0] : '',
       };
@@ -116,6 +134,59 @@ async function extractListings(page) {
   return rows
     .filter((r) => r.title && !/^shop on ebay$/i.test(r.title) && r.price)
     .map((r) => ({ ...r, priceValue: parsePrice(r.price) }));
+}
+
+const BOT_CHECK_RE = /challenge|splashui|captcha|pardon our interruption|robot|verify (you|your)|checking your browser/i;
+
+async function pageText(page) {
+  return page
+    .evaluate(() => (document.body ? document.body.innerText.replace(/\s+/g, ' ').slice(0, 300) : ''))
+    .catch(() => '');
+}
+
+async function looksLikeBotCheck(page) {
+  const text = `${page.url()} ${await page.title().catch(() => '')} ${await pageText(page)}`;
+  return BOT_CHECK_RE.test(text);
+}
+
+// Build a message that says WHY nothing was found, and save a screenshot of what Chrome saw.
+async function diagnose(page, response) {
+  const status = response ? response.status() : 'n/a';
+  const title = await page.title().catch(() => '');
+  const finalUrl = page.url();
+  const text = await pageText(page);
+
+  let hint;
+  if (BOT_CHECK_RE.test(`${finalUrl} ${title} ${text}`)) {
+    hint =
+      'eBay is showing a bot/verification check. Look at the Chrome window: if it asks you to verify, ' +
+      'complete it and scrape again (the result is remembered in the .profile folder).';
+  } else if (status === 403 || status === 429) {
+    hint = `eBay refused the request (HTTP ${status}). This network/IP may be rate-limited or blocked; wait a while or try another network.`;
+  } else if (
+    await page
+      .evaluate(() => /no exact matches|0 results|did not match any/i.test(document.body.innerText))
+      .catch(() => false)
+  ) {
+    hint = 'The search returned no results.';
+  } else {
+    const itemLinks = await page.evaluate(() => document.querySelectorAll('a[href*="/itm/"]').length).catch(() => 0);
+    hint = itemLinks > 0
+      ? `The page has ${itemLinks} item links, but the scraper's selectors did not match them: eBay changed its page layout. Update extractListings() in scraper.js.`
+      : 'The page loaded but no listings were found. The link may not be a search-results link.';
+  }
+
+  let shot = '';
+  try {
+    const dir = path.join(__dirname, 'debug');
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, 'last-failure.png');
+    await page.screenshot({ path: file });
+    shot = ` Screenshot: ${file}`;
+  } catch {
+    /* screenshot is best-effort */
+  }
+  return `No listings found. ${hint} [HTTP ${status}, title "${title}", url ${finalUrl}]${shot}`;
 }
 
 async function scrape(url, { pages = 1, headless = false, onProgress = () => {} } = {}) {
@@ -150,10 +221,18 @@ async function scrape(url, { pages = 1, headless = false, onProgress = () => {} 
       }
       const target = buildPageUrl(url, p);
       onProgress(`Loading eBay page ${p} (${i + 1}/${pages})`);
-      await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      const response = await page.goto(target, { waitUntil: 'domcontentloaded', timeout: 60000 });
+      onProgress(`eBay answered HTTP ${response ? response.status() : 'n/a'} for page ${p}`);
 
       // eBay may show a "Checking your browser" interstitial that redirects by itself.
-      await page.waitForSelector(LISTING_SELECTOR, { timeout: 30000 }).catch(() => {});
+      let found = true;
+      await page.waitForSelector(LISTING_SELECTOR, { timeout: 30000 }).catch(() => { found = false; });
+
+      // Still a verification page? Give a person time to complete it in the open Chrome window.
+      if (!found && !headless && (await looksLikeBotCheck(page))) {
+        onProgress('eBay is asking for verification - complete it in the Chrome window (waiting up to 90s)...');
+        await page.waitForSelector(LISTING_SELECTOR, { timeout: 90000 }).catch(() => {});
+      }
 
       // Scroll to trigger lazy rendering of lower cards
       await page.evaluate(async () => {
@@ -166,8 +245,10 @@ async function scrape(url, { pages = 1, headless = false, onProgress = () => {} 
 
       const rows = await extractListings(page);
       if (rows.length === 0) {
-        if (i === 0) throw new Error('No listings found (eBay may have blocked the request). Try again.');
-        break; // end of results
+        const why = await diagnose(page, response);
+        if (i === 0) throw new Error(why);
+        onProgress(`eBay page ${p}: ${why}`);
+        break; // end of results (or blocked mid-way: keep what we already have)
       }
 
       const fresh = rows.filter((r) => {

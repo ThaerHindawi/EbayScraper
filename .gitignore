@@ -5,6 +5,9 @@ node_modules/
 .profile/
 .copytest-profile/
 
+# Failure screenshots written by the scraper
+debug/
+
 # Scraped data: SQLite database (+ -wal/-shm/-journal files) and CLI exports
 ebay.db*
 /results.*

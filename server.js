@@ -78,7 +78,10 @@ app.post('/api/scrape', async (req, res) => {
 
   busy = true;
   try {
-    const listings = await scrape(url, { pages });
+    const listings = await scrape(url, {
+      pages,
+      onProgress: (m) => console.log(`[${new Date().toISOString()}] ${m}`), // shows up in the log file
+    });
     const searchId = db.saveSearch(url, pages, listings);
     res.json({ searchId, count: listings.length });
   } catch (err) {

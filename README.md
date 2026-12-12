@@ -155,6 +155,16 @@ JSON API (used by the page): `POST /api/scrape`, `GET /api/searches`, `GET /api/
 
 ## Troubleshooting
 
+**Where to see errors**
+
+1. The red message under the **Scrape** button on the page. It says why nothing was found (bot check,
+   blocked, no results, or a changed eBay layout) with the HTTP status, page title and URL.
+2. The log: on the Mac auto-start install run `tail -f ~/Library/Logs/ebayscraper.log`; when you run
+   `npm start` yourself, it is the terminal window. Progress lines show what eBay answered for each page.
+3. `debug/last-failure.png`: a screenshot of what Chrome saw the last time a scrape found nothing.
+
+If eBay shows a verification page, the scraper waits up to 90 s for you to complete it in the open Chrome window.
+
 | Problem | Fix |
 |---|---|
 | "Could not find Chrome/Edge" | Install Chrome or set `CHROME_PATH` |
