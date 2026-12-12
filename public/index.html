@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>eBay Scraper</title>
+  <style>
+    :root {
+      --bg: #f5f6f8; --card: #fff; --text: #1d2330; --muted: #6b7280;
+      --border: #e3e6ec; --accent: #3665f3; --danger: #d92d20;
+    }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+    main { max-width: 1100px; margin: 0 auto; padding: 24px 16px 8px; }
+    h1 { margin: 0 0 16px; font-size: 1.5rem; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    form { display: flex; gap: 8px; flex-wrap: wrap; }
+    input, select, button { font: inherit; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border); background: #fff; color: inherit; }
+    input[type=url] { flex: 1 1 380px; }
+    button { cursor: pointer; }
+    button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+    button.danger { color: var(--danger); }
+    button:disabled { opacity: .6; cursor: wait; }
+    #status { margin-top: 10px; min-height: 1.2em; font-size: .9rem; color: var(--muted); }
+    #status.error { color: var(--danger); }
+    .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
+    .toolbar input[type=search] { flex: 1 1 220px; }
+    .stats { display: flex; gap: 24px; flex-wrap: wrap; margin-bottom: 12px; font-size: .9rem; color: var(--muted); }
+    .stats b { color: var(--text); font-size: 1.05rem; }
+    table { width: 100%; border-collapse: collapse; }
+    th, td { text-align: left; padding: 9px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
+    th { font-size: .8rem; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); cursor: pointer; user-select: none; white-space: nowrap; }
+    th.num, td.num { text-align: right; white-space: nowrap; }
+    th[aria-sort=ascending]::after { content: " ▲"; }
+    th[aria-sort=descending]::after { content: " ▼"; }
+    td.pos { color: var(--muted); width: 1%; padding-right: 14px; }
+    td a { color: var(--accent); text-decoration: none; }
+    td a:hover { text-decoration: underline; }
+    .empty { text-align: center; color: var(--muted); padding: 30px 0; }
+    .badge { background: #eef2ff; color: var(--accent); border-radius: 999px; padding: 2px 9px; font-size: .85rem; font-weight: 600; }
+    .badge.zero { background: transparent; color: var(--muted); font-weight: 400; }
+
+    /* Footer */
+    .site-footer { max-width: 1100px; margin: 0 auto; padding: 0 16px 32px; }
+    .footer-inner {
+      display: flex; align-items: center; justify-content: space-between; gap: 16px 24px; flex-wrap: wrap;
+      background: var(--card); border: 1px solid var(--border); border-radius: 10px; padding: 14px 18px;
+    }
+    .footer-credit { display: flex; align-items: center; gap: 12px; }
+    .footer-avatar {
+      width: 38px; height: 38px; border-radius: 50%; display: grid; place-items: center;
+      background: linear-gradient(135deg, var(--accent), #7aa2ff); color: #fff; font-weight: 700; font-size: .85rem; letter-spacing: .02em;
+    }
+    .footer-label { font-size: .72rem; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); }
+    .footer-name { font-weight: 650; line-height: 1.25; }
+    .footer-links { display: flex; gap: 8px; }
+    .footer-links a {
+      display: inline-flex; align-items: center; gap: 7px; padding: 7px 13px; border-radius: 999px;
+      border: 1px solid var(--border); color: var(--text); text-decoration: none; font-size: .9rem; font-weight: 500;
+      transition: background .15s, border-color .15s, color .15s;
+    }
+    .footer-links a:hover, .footer-links a:focus-visible { background: #eef2ff; border-color: var(--accent); color: var(--accent); outline: none; }
+    .footer-date { font-size: .85rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+    @media (max-width: 600px) {
+      .footer-inner { flex-direction: column; text-align: center; }
+    }
+  </style>
+</head>
+<body>
+<main>
+  <h1>eBay Search Finder</h1>
+
+  <section class="card">
+    <form id="scrapeForm">
+      <input type="url" id="url" required placeholder="Paste an eBay search link or a seller's page link" />
+      <select id="pages" title="Pages to scrape">
+        <option value="1">1 page</option>
+        <option value="2">2 pages</option>
+        <option value="3">3 pages</option>
+        <option value="5">5 pages</option>
+        <option value="7">7 pages</option>
+        <option value="10">10 pages</option>
+      </select>
+      <button class="primary" id="scrapeBtn" type="submit">Scrape</button>
+    </form>
+    <div id="status"></div>
+  </section>
+
+  <section class="card">
+    <div class="toolbar">
+      <select id="history" title="Past scrapes"></select>
+      <input type="search" id="filter" placeholder="Filter by title…" />
+      <label><input type="checkbox" id="onlyWatched" /> Only with watchers</label>
+      <button class="primary" id="copyBtn" type="button" title="Copy the rows shown below as text to paste into ChatGPT">📋 Copy for ChatGPT</button>
+      <button class="danger" id="deleteBtn" type="button">Delete this scrape</button>
+    </div>
+
+    <div class="stats">
+      <div>Items <b id="statCount">0</b></div>
+      <div>Avg price <b id="statAvg">–</b></div>
+      <div>Total watchers <b id="statWatchers">0</b></div>
+      <div id="statWhen"></div>
+    </div>
+
+    <table>
+      <thead>
+        <tr>
+          <th data-key="position" class="num" title="Position in the original eBay results">#</th>
+          <th data-key="title">Title</th>
+          <th data-key="priceValue" class="num">Price</th>
+          <th data-key="watchers" class="num">Watchers</th>
+        </tr>
+      </thead>
+      <tbody id="rows"><tr><td colspan="4" class="empty">No data yet. Paste a link above and press Scrape.</td></tr></tbody>
+    </table>
+  </section>
+</main>
+
+<footer class="site-footer">
+  <div class="footer-inner">
+    <div class="footer-credit">
+      <span class="footer-avatar" aria-hidden="true">TH</span>
+      <div>
+        <div class="footer-label">Developed by</div>
+        <div class="footer-name">Thaer Hendawi</div>
+      </div>
+    </div>
+
+    <nav class="footer-links" aria-label="Developer links">
+      <a href="https://github.com/thaerhindawi" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82a7.6 7.6 0 0 1 4 0c1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.01 8.01 0 0 0 16 8c0-4.42-3.58-8-8-8z"/></svg>
+        GitHub
+      </a>
+      <a href="https://www.thaerhendawi.com/" target="_blank" rel="noopener noreferrer">
+        <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>
+        Website
+      </a>
+    </nav>
+
+    <div class="footer-date">2026-11-28</div>
+  </div>
+</footer>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const state = { searches: [], listings: [], sortKey: null, sortDir: 'asc', currentId: null };
+
+  async function api(path, options) {
+    const res = await fetch(path, { headers: { 'Content-Type': 'application/json' }, ...options });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+    return data;
+  }
+
+  function setStatus(msg, isError = false) {
+    $('status').textContent = msg;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  async function loadHistory(selectId) {
+    state.searches = await api('/api/searches');
+    const sel = $('history');
+    sel.replaceChildren();
+    if (!state.searches.length) sel.append(new Option('No scrapes yet', ''));
+    for (const s of state.searches) {
+      sel.append(new Option(`#${s.id} · ${s.keyword || 'search'} · ${s.item_count} items · ${s.scraped_at} UTC`, s.id));
+    }
+    const target = selectId ?? state.searches[0]?.id;
+    if (target) { sel.value = target; await loadSearch(target); } else { state.listings = []; state.currentId = null; state.currentSearch = null; render(); }
+  }
+
+  async function loadSearch(id) {
+    const data = await api(`/api/searches/${id}`);
+    state.currentId = data.search ? data.search.id : null;
+    state.currentSearch = data.search;
+    // position = the item's number in the original eBay results order
+    state.listings = data.listings.map((l, i) => ({ ...l, position: i + 1 }));
+    $('statWhen').textContent = data.search ? `Scraped ${data.search.scraped_at} UTC` : '';
+    if (data.search) $('url').value = data.search.url;
+    render();
+  }
+
+  // Rows as currently shown: filtered + sorted
+  function getVisibleRows() {
+    const q = $('filter').value.trim().toLowerCase();
+    const onlyWatched = $('onlyWatched').checked;
+    let rows = state.listings.filter((l) =>
+      (!q || l.title.toLowerCase().includes(q)) && (!onlyWatched || l.watchers > 0));
+
+    if (state.sortKey) {
+      const k = state.sortKey, dir = state.sortDir === 'asc' ? 1 : -1;
+      rows = [...rows].sort((a, b) => {
+        const x = a[k] ?? -Infinity, y = b[k] ?? -Infinity;
+        return (typeof x === 'string' ? x.localeCompare(y) : x - y) * dir;
+      });
+    }
+    return rows;
+  }
+
+  // Compact markdown text that pastes cleanly into ChatGPT
+  function buildCopyText(rows) {
+    const s = state.currentSearch;
+    const cell = (v) => String(v ?? '').replace(/\s+/g, ' ').replace(/\|/g, '/').trim();
+    const lines = [
+      /^seller:/i.test(s.keyword || '') ? `eBay listings for ${s.keyword}` : `eBay search results for "${s.keyword || ''}"`,
+      `Search link: ${s.url}`,
+      `Listings: ${rows.length}${rows.length < state.listings.length ? ` (filtered from ${state.listings.length})` : ''}`,
+      'Notes: "#" is the rank in eBay\'s results. Watchers = number of people watching the item; 0 means eBay showed no watcher count.',
+      '',
+      '| # | Title | Price | Watchers | Link |',
+      '|---|---|---|---|---|',
+      ...rows.map((l) => `| ${l.position} | ${cell(l.title)} | ${cell(l.price)} | ${l.watchers} | ${l.url || ''} |`),
+      '',
+    ];
+    return lines.join('\n');
+  }
+
+  // navigator.clipboard only exists on https/localhost, so fall back for http://<LAN-IP>
+  async function copyToClipboard(text) {
+    if (navigator.clipboard && window.isSecureContext) {
+      try {
+        await navigator.clipboard.writeText(text);
+        return;
+      } catch { /* fall through to the legacy method */ }
+    }
+    const ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.cssText = 'position:fixed;top:0;left:0;opacity:0';
+    document.body.append(ta);
+    ta.focus(); ta.select();
+    const ok = document.execCommand('copy');
+    ta.remove();
+    if (!ok) throw new Error('Copy was blocked by the browser');
+  }
+
+  function render() {
+    const rows = getVisibleRows();
+
+    const body = $('rows');
+    body.replaceChildren();
+    if (!rows.length) {
+      const tr = body.insertRow();
+      const td = tr.insertCell(); td.colSpan = 4; td.className = 'empty';
+      td.textContent = state.listings.length ? 'No listings match your filter.' : 'No data yet. Paste a link above and press Scrape.';
+    }
+    for (const l of rows) {
+      const tr = body.insertRow();
+      const n = tr.insertCell(); n.className = 'num pos'; n.textContent = l.position;
+      const t = tr.insertCell();
+      if (l.url) { const a = document.createElement('a'); a.href = l.url; a.target = '_blank'; a.rel = 'noopener'; a.textContent = l.title; t.append(a); }
+      else t.textContent = l.title;
+      const p = tr.insertCell(); p.className = 'num'; p.textContent = l.price;
+      const w = tr.insertCell(); w.className = 'num';
+      const badge = document.createElement('span');
+      badge.className = 'badge' + (l.watchers ? '' : ' zero');
+      badge.textContent = l.watchers || '–';
+      w.append(badge);
+    }
+
+    const prices = rows.map((l) => l.priceValue).filter((v) => v != null);
+    $('statCount').textContent = rows.length;
+    $('statAvg').textContent = prices.length ? '$' + (prices.reduce((a, b) => a + b, 0) / prices.length).toLocaleString(undefined, { maximumFractionDigits: 2 }) : '–';
+    $('statWatchers').textContent = rows.reduce((a, l) => a + l.watchers, 0).toLocaleString();
+
+    document.querySelectorAll('th[data-key]').forEach((th) =>
+      th.setAttribute('aria-sort', th.dataset.key === state.sortKey ? (state.sortDir === 'asc' ? 'ascending' : 'descending') : 'none'));
+  }
+
+  $('scrapeForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('scrapeBtn').disabled = true;
+    const n = Number($('pages').value);
+    setStatus(`Scraping ${n} page${n > 1 ? 's' : ''}… a Chrome window will open. There is a 5–10s pause between pages, so this can take about ${Math.ceil(n * 0.25)}–${Math.ceil(n * 0.5) + 1} minute(s).`);
+    try {
+      const { searchId, count } = await api('/api/scrape', {
+        method: 'POST',
+        body: JSON.stringify({ url: $('url').value.trim(), pages: Number($('pages').value) }),
+      });
+      await loadHistory(searchId);
+      setStatus(`Done: saved ${count} listings to the database.`);
+    } catch (err) {
+      setStatus(err.message, true);
+    } finally {
+      $('scrapeBtn').disabled = false;
+    }
+  });
+
+  $('history').addEventListener('change', (e) => e.target.value && loadSearch(e.target.value));
+  $('filter').addEventListener('input', render);
+  $('onlyWatched').addEventListener('change', render);
+
+  $('copyBtn').addEventListener('click', async () => {
+    const rows = getVisibleRows();
+    if (!state.currentSearch || !rows.length) { setStatus('Nothing to copy yet.', true); return; }
+    const btn = $('copyBtn'), label = btn.textContent;
+    try {
+      await copyToClipboard(buildCopyText(rows));
+      btn.textContent = `✅ Copied ${rows.length} rows`;
+      setStatus('');
+    } catch (err) {
+      btn.textContent = '❌ Copy failed';
+      setStatus(err.message, true);
+    }
+    setTimeout(() => { btn.textContent = label; }, 2000);
+  });
+
+  $('deleteBtn').addEventListener('click', async () => {
+    if (!state.currentId || !confirm(`Delete scrape #${state.currentId}?`)) return;
+    await api(`/api/searches/${state.currentId}`, { method: 'DELETE' });
+    await loadHistory();
+  });
+
+  document.querySelectorAll('th[data-key]').forEach((th) =>
+    th.addEventListener('click', () => {
+      const k = th.dataset.key;
+      state.sortDir = state.sortKey === k && state.sortDir === 'asc' ? 'desc' : (k === 'title' || k === 'position' ? 'asc' : 'desc');
+      state.sortKey = k;
+      render();
+    }));
+
+  loadHistory().catch((err) => setStatus(err.message, true));
+</script>
+</body>
+</html>

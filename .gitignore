@@ -1,0 +1,21 @@
+# Dependencies
+node_modules/
+
+# Chrome profile used by the scraper (contains eBay cookies / session data)
+.profile/
+.copytest-profile/
+
+# Scraped data: SQLite database (+ -wal/-shm/-journal files) and CLI exports
+ebay.db*
+/results.*
+
+# Logs
+*.log
+
+# Secrets / local config (e.g. a password if you ever store APP_PASSWORD in a file)
+.env
+.env.*
+
+# OS / editor junk
+.DS_Store
+Thumbs.db
